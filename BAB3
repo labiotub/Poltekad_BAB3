@@ -1,0 +1,119 @@
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+#include <Servo.h>
+
+// Ultrasonik
+#define TRIG_PIN 2
+#define ECHO_PIN 3
+
+// LED GYR
+#define LED_R 4
+#define LED_Y 5
+#define LED_G 6
+
+// Servo
+Servo myServo;
+const int servoPin = 7;
+
+// LCD I2C
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+
+String motorStatus = "Idle";
+String distanceStatus = "";
+String inputString = "";
+
+void setup() {
+  Serial.begin(9600);
+
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+  pinMode(LED_R, OUTPUT);
+  pinMode(LED_Y, OUTPUT);
+  pinMode(LED_G, OUTPUT);
+
+  myServo.attach(servoPin);
+
+  lcd.init();
+  lcd.backlight();
+  lcd.print("Serial Ready");
+  delay(1000);
+  lcd.clear();
+
+  Serial.println("=== Kontrol Servo ===");
+  Serial.println("Ketik 'servo X' lalu Enter (X = 0–180 derajat)");
+}
+
+long getDistance() {
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  long duration = pulseIn(ECHO_PIN, HIGH);
+  return duration * 0.034 / 2; // cm
+}
+
+void loop() {
+  // Baca jarak ultrasonik
+  long distance = getDistance();
+
+  // Tentukan status jarak
+  if (distance < 10) {
+    distanceStatus = "Dekat";
+    digitalWrite(LED_G, HIGH);
+    digitalWrite(LED_Y, LOW);
+    digitalWrite(LED_R, LOW);
+  } else if (distance <= 20) {
+    distanceStatus = "Sedang";
+    digitalWrite(LED_G, LOW);
+    digitalWrite(LED_Y, HIGH);
+    digitalWrite(LED_R, LOW);
+  } else {
+    distanceStatus = "Jauh";
+    digitalWrite(LED_G, LOW);
+    digitalWrite(LED_Y, LOW);
+    digitalWrite(LED_R, HIGH);
+  }
+
+  // Baca input serial (string per baris)
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n') {  // jika Enter ditekan
+      inputString.trim();
+      if (inputString.startsWith("servo")) {
+        int angle = inputString.substring(5).toInt(); // ambil angka setelah "servo "
+        if (angle >= 0 && angle <= 180) {
+          myServo.write(angle);
+          motorStatus = "Servo " + String(angle) + "°";
+          Serial.println("Servo bergerak ke " + String(angle) + " derajat.");
+        } else {
+          Serial.println("Input tidak valid! (0–180)");
+        }
+      }
+      inputString = ""; // reset
+    } else {
+      inputString += c; // simpan karakter
+    }
+  }
+
+  // Tampilkan di LCD
+  lcd.clear();
+  lcd.setCursor(0,0);
+  lcd.print("Dist:");
+  lcd.print(distance);
+  lcd.print("cm ");
+  lcd.print(distanceStatus);
+
+  lcd.setCursor(0,1);
+  lcd.print("Motor:");
+  lcd.print(motorStatus);
+
+  // Kalau idle, reset status setelah tampil
+  if (motorStatus != "Idle") {
+    delay(2000);
+    motorStatus = "Idle";
+  } else {
+    delay(500);
+  }
+}
